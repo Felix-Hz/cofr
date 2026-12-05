@@ -671,9 +671,32 @@ class ExpenseService:
 
         return self._to_schema(transaction)
 
+    def _require_owned(self, user_id: str, account_id=None, category_id=None) -> None:
+        """404 unless the account is the user's and the category is theirs or a system one."""
+        if account_id is not None:
+            account = (
+                self.db.query(Account)
+                .filter(Account.id == account_id, Account.user_id == user_id)
+                .first()
+            )
+            if not account:
+                raise HTTPException(status_code=404, detail="Account not found")
+        if category_id is not None:
+            category = (
+                self.db.query(Category)
+                .filter(
+                    Category.id == category_id,
+                    (Category.user_id == user_id) | (Category.user_id.is_(None)),
+                )
+                .first()
+            )
+            if not category:
+                raise HTTPException(status_code=404, detail="Category not found")
+
     async def create_expense(self, user_id: str, data: ExpenseCreateRequest) -> ExpenseSchema:
         """Create a new expense"""
         created_at = data.created_at or datetime.now(UTC)
+        self._require_owned(user_id, data.account_id, data.category_id)
 
         # Resolve account_id: use provided or fall back to user's default
         account_id = data.account_id
@@ -720,6 +743,7 @@ class ExpenseService:
         )
         if not transaction:
             raise HTTPException(status_code=404, detail="Expense not found")
+        self._require_owned(user_id, data.account_id, data.category_id)
 
         if data.amount is not None:
             transaction.amount = data.amount

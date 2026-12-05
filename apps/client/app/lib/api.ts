@@ -1,4 +1,4 @@
-import { getToken, removeToken } from "./auth";
+import { getToken, removeToken, saveToken } from "./auth";
 import {
   type Account,
   type AccountBalance,
@@ -608,7 +608,10 @@ export async function changePassword(
       new_password: newPassword,
     }),
   });
-  return response.json();
+  const data = await response.json();
+  // Changing the password revokes every earlier token, this session's included.
+  saveToken(data.token);
+  return data;
 }
 
 // ── Account Deletion ──

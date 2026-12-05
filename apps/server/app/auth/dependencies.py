@@ -22,14 +22,27 @@ async def get_current_user(
     return payload
 
 
+def revoke_sessions(user: User) -> None:
+    """Invalidate every token issued so far."""
+    user.session_version = (user.session_version or 0) + 1
+
+
+def active_user_id(db: Session, payload: dict) -> str | None:
+    """The token's user, or None if deleted or the token predates a password change."""
+    user_id = payload.get("user_id")
+    user = db.query(User).filter(User.id == user_id, User.deleted_at.is_(None)).first()
+    if not user or payload.get("sv", 0) != (user.session_version or 0):
+        return None
+    return user_id
+
+
 async def get_user_id(
     user: dict = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> str:
     """Extract user_id (internal DB ID) from authenticated user, rejecting soft-deleted users"""
-    user_id = user["user_id"]
-    exists = db.query(User).filter(User.id == user_id, User.deleted_at.is_(None)).first()
-    if not exists:
+    user_id = active_user_id(db, user)
+    if not user_id:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Account not found or deactivated",

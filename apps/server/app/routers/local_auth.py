@@ -7,7 +7,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, field_validator
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import get_user_id
+from app.auth.dependencies import get_user_id, revoke_sessions
 from app.auth.jwt import create_access_token
 from app.auth.passwords import hash_password, validate_password_strength, verify_password
 from app.config import settings
@@ -199,6 +199,7 @@ async def login(request: Request, body: LoginRequest, db: Session = Depends(get_
     token = create_access_token(
         user_id=str(user.id),
         username=auth_provider.display_name or email_normalized,
+        session_version=user.session_version,
     )
     return AuthResponse(token=token)
 
@@ -281,6 +282,7 @@ async def reset_password(body: ResetPasswordRequest, db: Session = Depends(get_d
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Reset link is invalid")
 
     auth_provider.password_hash = hash_password(body.new_password)
+    revoke_sessions(user)
     db.commit()
     return {"message": "Password reset successfully"}
 

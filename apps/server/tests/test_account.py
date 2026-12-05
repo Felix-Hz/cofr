@@ -37,6 +37,34 @@ def test_change_password_success(client, auth_headers):
     assert login_new.status_code == 200
 
 
+def test_change_password_revokes_other_sessions(client, auth_headers):
+    headers, _ = auth_headers
+    other_session = client.post(
+        "/auth/local/login", json={"email": "test@example.com", "password": VALID_PASSWORD}
+    ).json()["token"]
+
+    resp = client.put(
+        "/account/password",
+        json={"current_password": VALID_PASSWORD, "new_password": "NewPass1!!"},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    fresh = {"Authorization": f"Bearer {resp.json()['token']}"}
+
+    assert client.get("/account/preferences", headers=headers).status_code == 401
+    stale = {"Authorization": f"Bearer {other_session}"}
+    assert client.get("/account/preferences", headers=stale).status_code == 401
+    assert client.get("/account/preferences", headers=fresh).status_code == 200
+
+
+def test_default_account_rejects_other_users_account(client, auth_headers, second_auth):
+    headers, _ = auth_headers
+    h2, _ = second_auth
+    foreign = client.get("/accounts/", headers=h2).json()[0]["id"]
+    resp = client.put("/account/preferences", json={"default_account_id": foreign}, headers=headers)
+    assert resp.status_code == 404
+
+
 def test_change_password_wrong_current(client, auth_headers):
     headers, _ = auth_headers
     resp = client.put(

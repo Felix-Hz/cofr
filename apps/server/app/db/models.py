@@ -55,6 +55,8 @@ class User(Base):
     preferred_currency: Mapped[str] = mapped_column(String, default="USD")
     session_timeout_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Bumped on password change, which invalidates every token carrying an older value.
+    session_version: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     email_verified: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
