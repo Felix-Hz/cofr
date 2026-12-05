@@ -1,5 +1,5 @@
 # Rust build stage - compile scribe PyO3 extension
-FROM rust:1.99-slim AS rust-builder
+FROM rust:1.100-slim AS rust-builder
 
 WORKDIR /build
 
