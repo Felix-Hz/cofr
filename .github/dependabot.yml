@@ -201,6 +201,9 @@ updates:
       # Postgres majors need a dump/restore of existing data directories; upgrade by hand.
       - dependency-name: "postgres"
         update-types: ["version-update:semver-major"]
+      # Python minors change the runtime under every dependency, so upgrade by hand.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-minor"]
 
   - package-ecosystem: "docker-compose"
     directory: "/infra"
