@@ -11,11 +11,10 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app import s3 as s3_mod
-from app.auth.dependencies import get_user_id
+from app.auth.dependencies import active_user_id, get_user_id
 from app.auth.jwt import verify_token
 from app.database import SessionLocal, get_db
 from app.db.models import Export as ExportRecord
-from app.db.models import User
 from app.db.schemas import (
     ExportCreateRequest,
     ExportHistoryResponse,
@@ -48,9 +47,9 @@ _SEPARATOR_RUNS = re.compile(r"[- ]+")
 
 
 def _resolve_user_id(
-    credentials: HTTPAuthorizationCredentials | None, token: str | None
+    credentials: HTTPAuthorizationCredentials | None, token: str | None, db: Session
 ) -> str | None:
-    """Extract user_id from Bearer header or query param token."""
+    """Active user_id from the Bearer header or query param token."""
     jwt_token = None
     if credentials:
         jwt_token = credentials.credentials
@@ -60,7 +59,7 @@ def _resolve_user_id(
     if jwt_token:
         payload = verify_token(jwt_token)
         if payload:
-            return payload.get("user_id")
+            return active_user_id(db, payload)
     return None
 
 
@@ -134,13 +133,9 @@ async def download_export_record(
     credentials: HTTPAuthorizationCredentials | None = Depends(_optional_bearer),
     db: Session = Depends(get_db),
 ):
-    user_id = _resolve_user_id(credentials, token)
+    user_id = _resolve_user_id(credentials, token, db)
     if not user_id:
         raise HTTPException(status_code=401, detail="Authentication required")
-
-    exists = db.query(User).filter(User.id == user_id, User.deleted_at.is_(None)).first()
-    if not exists:
-        raise HTTPException(status_code=401, detail="Account not found or deactivated")
 
     record = (
         db.query(ExportRecord)
@@ -309,14 +304,9 @@ async def export_download(
     credentials: HTTPAuthorizationCredentials | None = Depends(_optional_bearer),
     db: Session = Depends(get_db),
 ):
-    user_id = _resolve_user_id(credentials, token)
+    user_id = _resolve_user_id(credentials, token, db)
     if not user_id:
         raise HTTPException(status_code=401, detail="Authentication required")
-
-    # Verify user is not soft-deleted
-    exists = db.query(User).filter(User.id == user_id, User.deleted_at.is_(None)).first()
-    if not exists:
-        raise HTTPException(status_code=401, detail="Account not found or deactivated")
 
     job = get_job(job_id)
     if not job or job.user_id != user_id:

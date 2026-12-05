@@ -414,3 +414,59 @@ def test_savings_net_change_expense_from_savings(client, auth_headers, system_ca
     )
     body = resp.json()
     assert body["savings_net_change"] == -100
+
+
+# ── Ownership ──
+
+
+def _first_account_id(client, headers):
+    return client.get("/accounts/", headers=headers).json()[0]["id"]
+
+
+def test_create_expense_rejects_other_users_account(
+    client, auth_headers, second_auth, system_categories
+):
+    headers, _ = auth_headers
+    h2, _ = second_auth
+    body = {
+        "amount": 5.0,
+        "category_id": str(system_categories["food"].id),
+        "currency": "NZD",
+        "account_id": _first_account_id(client, h2),
+    }
+    assert client.post("/expenses/", json=body, headers=headers).status_code == 404
+
+
+def test_create_expense_rejects_other_users_category(client, auth_headers, second_auth, db_session):
+    from tests.conftest import make_category
+
+    headers, _ = auth_headers
+    _, uid2 = second_auth
+    foreign = make_category(db_session, uid2, name="Theirs")
+    body = {"amount": 5.0, "category_id": str(foreign.id), "currency": "NZD"}
+    assert client.post("/expenses/", json=body, headers=headers).status_code == 404
+
+
+def test_update_expense_rejects_other_users_account_and_category(
+    client, auth_headers, second_auth, system_categories, db_session
+):
+    from tests.conftest import make_category
+
+    headers, _ = auth_headers
+    h2, uid2 = second_auth
+    expense = _create_expense(client, headers, str(system_categories["food"].id))
+    foreign_account = _first_account_id(client, h2)
+    foreign_category = str(make_category(db_session, uid2, name="Theirs").id)
+
+    resp = client.put(
+        f"/expenses/{expense['id']}", json={"account_id": foreign_account}, headers=headers
+    )
+    assert resp.status_code == 404
+    resp = client.put(
+        f"/expenses/{expense['id']}", json={"category_id": foreign_category}, headers=headers
+    )
+    assert resp.status_code == 404
+    assert (
+        client.get(f"/expenses/{expense['id']}", headers=headers).json()["account_id"]
+        != foreign_account
+    )

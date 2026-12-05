@@ -54,15 +54,15 @@ No secret values live in this repo. This table records what each credential is a
 
 | GitHub secret / variable | What it is | Scope | Expires |
 | --- | --- | --- | --- |
-| `CLOUDFLARE_API_TOKEN` (secret) | Cloudflare account-owned token `cofr-github-terraform-dns` (id `3314ea8a27e6d3cc1ca75aa00a6c22f6`) | DNS Write on zone `cofr.cash` only | **2027-10-13** |
+| `CLOUDFLARE_API_TOKEN` (secret) | Cloudflare account-owned token for Terraform DNS | DNS Write on zone `cofr.cash` only | **2027-10-13** |
 | `CLOUDFLARE_ZONE_ID` (variable) | `cofr.cash` zone ID | n/a | never |
-| `TF_PLAN_ROLE_ARN` (variable) | IAM role `cofr-terraform-plan`, account `474418737672` | `ReadOnlyAccess`, PRs and `main` | no long-lived key |
-| `TF_APPLY_ROLE_ARN` (variable) | IAM role `cofr-terraform-apply`, account `474418737672` | `AdministratorAccess`, `production` environment | no long-lived key |
-| `LANDING_DEPLOY_ROLE_ARN` (variable) | IAM role assumed over GitHub OIDC by `Deploy Landing` | S3 sync + CloudFront invalidation, `main` only | no long-lived key |
+| `TF_PLAN_ROLE_ARN` (variable) | IAM role for `terraform plan`, assumed over GitHub OIDC | `ReadOnlyAccess`, PRs and `main` | no long-lived key |
+| `TF_APPLY_ROLE_ARN` (variable) | IAM role for `terraform apply`, assumed over GitHub OIDC | `AdministratorAccess`, `production` environment | no long-lived key |
+| `LANDING_DEPLOY_ROLE_ARN` (variable) | IAM role assumed over GitHub OIDC by the `deploy / landing` job | S3 sync + CloudFront invalidation, `main` only | no long-lived key |
 
 Rotating the Cloudflare token, before it expires:
 
-1. Cloudflare dashboard → Manage Account → Account API Tokens → `cofr-github-terraform-dns` → Roll
+1. Cloudflare dashboard → Manage Account → Account API Tokens → the Terraform DNS token → Roll
    (or create a new token with the same single permission and zone, valid for one year).
 2. Paste the new value with `gh secret set CLOUDFLARE_API_TOKEN` (prompts, so it never lands in shell history).
 3. Re-run the `Infrastructure` workflow; `infra-plan` should report no changes.
@@ -71,9 +71,11 @@ Rotating the Cloudflare token, before it expires:
 
 ## Deploys
 
-`Deploy Landing` runs on every push to `main` that touches `apps/client`. It builds the client with
-`VITE_LANDING=1`, which prerenders `/`, `/terms` and `/privacy` to static HTML and drops the PWA,
-syncs the result to S3, and invalidates CloudFront.
+`Deploy Landing` runs on every push to `main` that touches `apps/client`. The `build / landing` job
+builds the client with `VITE_LANDING=1`, which prerenders `/`, `/terms` and `/privacy` to static HTML
+and drops the PWA, and uploads it as an artefact. It has no cloud credentials, so dependency code that
+runs during the build can't reach the bucket. The `deploy / landing` job downloads the artefact,
+assumes the landing role, syncs it to S3 and invalidates CloudFront, running no project code.
 
 It also publishes `apps/client/landing/sw.js`, a self-destructing service worker that clears the
 hosted app's old worker and caches from browsers that installed it.

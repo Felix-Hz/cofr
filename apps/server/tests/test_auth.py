@@ -343,6 +343,9 @@ def test_reset_password_success_allows_login_with_new_password(client, db_sessio
     )
     assert new_login.status_code == 200
 
+    stale = {"Authorization": f"Bearer {token}"}
+    assert client.get("/account/preferences", headers=stale).status_code == 401
+
 
 def test_reset_password_rejects_invalid_token(client):
     resp = client.post(

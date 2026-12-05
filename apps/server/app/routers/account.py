@@ -5,7 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, field_validator
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import get_user_id
+from app.auth.dependencies import get_user_id, revoke_sessions
+from app.auth.jwt import create_access_token
 from app.auth.passwords import hash_password, validate_password_strength, verify_password
 from app.database import get_db
 from app.db.models import (
@@ -83,6 +84,7 @@ class PasswordChangeRequest(BaseModel):
 class PasswordChangeResponse(BaseModel):
     success: bool
     message: str
+    token: str
 
 
 class DeleteAccountRequest(BaseModel):
@@ -216,6 +218,13 @@ async def update_preferences(
     if "session_timeout_minutes" in data.model_fields_set:
         user.session_timeout_minutes = data.session_timeout_minutes
     if data.default_account_id is not None:
+        owned = (
+            db.query(Account)
+            .filter(Account.id == data.default_account_id, Account.user_id == user_id)
+            .first()
+        )
+        if not owned:
+            raise HTTPException(status_code=404, detail="Account not found")
         user.default_account_id = data.default_account_id
     if "timezone" in data.model_fields_set:
         user.timezone = data.timezone
@@ -254,8 +263,15 @@ async def change_password(
         raise HTTPException(status_code=400, detail="Current password is incorrect")
 
     auth_provider.password_hash = hash_password(body.new_password)
+    user = db.query(User).filter(User.id == user_id).first()
+    revoke_sessions(user)
     db.commit()
-    return PasswordChangeResponse(success=True, message="Password changed successfully")
+    token = create_access_token(
+        user_id=str(user.id), username=user.username, session_version=user.session_version
+    )
+    return PasswordChangeResponse(
+        success=True, message="Password changed successfully", token=token
+    )
 
 
 @router.delete("", response_model=DeleteAccountResponse)

@@ -78,7 +78,11 @@ async def oauth_callback(provider: str, request: Request, db: Session = Depends(
     user = _resolve_user(db, provider, provider_user_id, email, display_name)
 
     # Create JWT
-    jwt_token = create_access_token(user_id=str(user.id), username=display_name or "User")
+    jwt_token = create_access_token(
+        user_id=str(user.id),
+        username=display_name or "User",
+        session_version=user.session_version,
+    )
 
     return RedirectResponse(f"{settings.FRONTEND_URL}/auth/callback#token={jwt_token}")
 
